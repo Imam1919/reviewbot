@@ -244,7 +244,7 @@ class MockLLM(LLMClient):
         path = path_m.group(1).strip() if path_m else "unknown"
         added = [
             (int(m.group(1)), m.group(2))
-            for m in (_LINE_RE.match(l) for l in user.splitlines())
+            for m in (_LINE_RE.match(ln) for ln in user.splitlines())
             if m
         ]
         if role in ("security", "style"):

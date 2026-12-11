@@ -8,3 +8,8 @@ venv/
 .ruff_cache/
 reviews/
 setup_log.txt
+# GitHub App private keys and local databases
+secrets/*
+!secrets/README.md
+*.pem
+*.db
