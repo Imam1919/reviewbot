@@ -5,6 +5,7 @@
   reviewbot review --diff-file my.diff                        # review a local diff file
   git diff main | reviewbot review --diff-file -              # review your branch before a PR
   reviewbot review owner/repo#12 --single                     # single-agent baseline
+  reviewbot app-check                                         # test your GitHub App settings
 """
 
 from __future__ import annotations
@@ -152,6 +153,57 @@ async def _review(args) -> int:
     return 0
 
 
+async def _app_check() -> int:
+    """Verify the GitHub App ID, private key and installations from .env."""
+    try:
+        from .server.github_app import GitHubAppAuth
+        from .server.settings import ServerSettings
+    except ImportError:
+        console.print('[red]Server extras not installed. Run: pip install -e ".[server]"[/]')
+        return 2
+
+    s = ServerSettings.from_env()
+    ok = True
+    for name in s.missing_app_settings():
+        console.print(f"[red]✗ missing {name}[/]")
+        ok = False
+    if not (s.github_app_id and s.github_private_key):
+        return 2
+
+    auth = GitHubAppAuth(s.github_app_id, s.github_private_key)
+    try:
+        info = await auth.app_info()
+        console.print(f"[green]✓ App ID and private key work:[/] {info['name']} ({info['html_url']})")
+        events = info.get("events", [])
+        perms = info.get("permissions", {})
+        if "pull_request" not in events:
+            console.print("[red]✗ App is not subscribed to the 'Pull request' event[/]")
+            ok = False
+        if perms.get("pull_requests") != "write":
+            console.print("[red]✗ App needs 'Pull requests: Read and write' permission[/]")
+            ok = False
+        if perms.get("contents") not in ("read", "write"):
+            console.print("[red]✗ App needs 'Contents: Read-only' permission[/]")
+            ok = False
+        installs = await auth.list_installations()
+        if not installs:
+            console.print("[yellow]! App is not installed anywhere yet (Install App on GitHub)[/]")
+            ok = False
+        for inst in installs:
+            await auth.installation_token(inst["id"])
+            console.print(f"[green]✓ Installed on[/] {inst['account']['login']} "
+                          f"(installation {inst['id']}, token OK)")
+    except Exception as e:  # noqa: BLE001
+        console.print(f"[red]✗ {e}[/]")
+        ok = False
+    finally:
+        await auth.close()
+    if s.webhook_secret:
+        console.print("[green]✓ Webhook secret is set[/]")
+    console.print(f"[dim]database: {s.database_url}  ·  queue: {s.queue_backend}[/]")
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="reviewbot", description="Multi-agent AI code review")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -169,9 +221,14 @@ def main(argv: list[str] | None = None) -> None:
                     help="Exit with code 1 if a finding at this severity or above exists (for CI)")
     rv.add_argument("-v", "--verbose", action="store_true")
 
+    sub.add_parser("app-check", help="Check GitHub App settings (App ID, key, installations)")
+
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
+    logging.basicConfig(level=logging.DEBUG if getattr(args, "verbose", False) else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
+    if args.command == "app-check":
+        load_dotenv()
+        sys.exit(asyncio.run(_app_check()))
     if args.command == "review":
         try:
             sys.exit(asyncio.run(_review(args)))

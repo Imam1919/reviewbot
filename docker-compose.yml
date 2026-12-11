@@ -1,0 +1,76 @@
+# The whole GitHub App stack:  docker compose up --build
+#
+#   postgres  database
+#   redis     job queue
+#   migrate   applies database migrations, then exits
+#   api       FastAPI webhook server on http://localhost:8000
+#   worker    runs the reviews (arq)
+#
+# Settings come from .env. Put your GitHub App private key at ./secrets/github-app.pem
+
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://reviewbot:reviewbot@postgres:5432/reviewbot
+    REDIS_URL: redis://redis:6379
+    QUEUE_BACKEND: arq
+    GITHUB_APP_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+    # Using Ollama on your computer? Inside Docker, "localhost" is the container itself:
+    # set LLM_BASE_URL=http://host.docker.internal:11434/v1 in .env
+  volumes:
+    - ./secrets:/run/secrets:ro
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: reviewbot
+      POSTGRES_PASSWORD: reviewbot
+      POSTGRES_DB: reviewbot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"  # so you can look inside with a database tool
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviewbot"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: arq reviewbot.server.worker.WorkerSettings
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:

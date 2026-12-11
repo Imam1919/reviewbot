@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reviewbot"
-version = "0.1.0"
+version = "0.2.0"
 description = "A multi-agent AI code reviewer for GitHub pull requests"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
+# GitHub App server: pip install -e ".[server]"
+server = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "sqlalchemy[asyncio]>=2.0.25",
+    "asyncpg>=0.29",
+    "aiosqlite>=0.20",
+    "alembic>=1.13",
+    "arq>=0.26",
+    "pyjwt[crypto]>=2.8",
+]
+dev = ["reviewbot[server]", "pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]
 reviewbot = "reviewbot.cli:main"
@@ -32,3 +43,5 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+# demo/ holds deliberately buggy code for testing the bot
+extend-exclude = ["demo"]

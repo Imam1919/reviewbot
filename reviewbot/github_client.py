@@ -12,8 +12,24 @@ from .models import ReviewResult
 
 API = "https://api.github.com"
 
+
+def api_url() -> str:
+    """GITHUB_API_URL lets you point at GitHub Enterprise Server or a local fake for testing."""
+    return os.getenv("GITHUB_API_URL", API).rstrip("/")
+
 PR_URL_RE = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_SHORT_RE = re.compile(r"^([^/\s]+)/([^/#\s]+)#(\d+)$")
+
+
+class GitHubAPIError(RuntimeError):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+    @property
+    def is_transient(self) -> bool:
+        """Worth retrying: GitHub hiccups and secondary rate limits."""
+        return self.status_code >= 500 or self.status_code == 429
 
 
 @dataclass
@@ -35,7 +51,12 @@ def parse_pr_ref(value: str) -> PRRef:
 
 
 class GitHubClient:
-    def __init__(self, token: str | None = None, timeout: float = 30.0):
+    def __init__(
+        self,
+        token: str | None = None,
+        timeout: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+    ):
         token = token or os.getenv("GITHUB_TOKEN")
         headers = {
             "Accept": "application/vnd.github+json",
@@ -45,7 +66,9 @@ class GitHubClient:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self.has_token = bool(token)
-        self._client = httpx.Client(base_url=API, headers=headers, timeout=timeout)
+        self._client = httpx.Client(
+            base_url=api_url(), headers=headers, timeout=timeout, transport=transport
+        )
 
     def close(self) -> None:
         self._client.close()
@@ -61,7 +84,7 @@ class GitHubClient:
             hint = ""
             if r.status_code in (401, 403, 404) and not self.has_token:
                 hint = " (set GITHUB_TOKEN for private repos and higher rate limits)"
-            raise RuntimeError(f"GitHub API {r.status_code}: {r.text[:300]}{hint}")
+            raise GitHubAPIError(r.status_code, f"GitHub API {r.status_code}: {r.text[:300]}{hint}")
         return r
 
     def get_pr(self, pr: PRRef) -> dict:
