@@ -32,3 +32,5 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+# demo/ holds deliberately buggy code for testing the bot
+extend-exclude = ["demo"]
