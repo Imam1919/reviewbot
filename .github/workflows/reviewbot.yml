@@ -1,0 +1,48 @@
+# Runs reviewbot on every pull request and posts the review as comments.
+#
+# Setup (repo Settings -> Secrets and variables -> Actions):
+#   secrets:   LLM_API_KEY   (e.g. your Groq or Gemini key)
+#   variables: LLM_BASE_URL  (e.g. https://api.groq.com/openai/v1)
+#              LLM_MODEL     (model id from your provider's console)
+# Until those are set, it runs in offline "mock" mode so you can see it working.
+#
+# Note: secrets are not passed to workflows triggered from forks, so on PRs from forks
+# this falls back to mock mode. That's GitHub's safety rule, not a bug.
+
+name: reviewbot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: reviewbot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true  # a new push cancels the review of the old commit
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Review PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+        run: |
+          if [ -n "$LLM_API_KEY" ] && [ -n "$LLM_BASE_URL" ] && [ -n "$LLM_MODEL" ]; then
+            export LLM_PROVIDER=openai_compatible
+          else
+            echo "No LLM configured - running in mock mode"
+            export LLM_PROVIDER=mock
+          fi
+          reviewbot review "${{ github.repository }}#${{ github.event.pull_request.number }}" --post

@@ -1,0 +1,27 @@
+# Per-repo settings. Put this file in the root of any repo you review.
+reviewers:
+  security: true
+  style: true
+
+# Only report findings at or above this severity: low | medium | high | critical
+min_severity: low
+
+# Drop findings the model is less sure about than this (0.0 - 1.0)
+min_confidence: 0.5
+
+# Most inline comments to post on one PR (the rest go in the summary)
+max_inline_comments: 15
+
+# Files the Analyzer skips (glob patterns)
+ignore:
+  - "*.lock"
+  - "package-lock.json"
+  - "poetry.lock"
+  - "*.min.js"
+  - "*.svg"
+  - "dist/*"
+  - "build/*"
+  - "migrations/*"
+
+# Split large files into chunks of at most this many diff lines
+max_lines_per_chunk: 300
